@@ -1,68 +1,82 @@
 const song = document.querySelector(".song");
 const play = document.querySelector(".play");
+const playIcon = play.querySelector("img");
 const outline = document.querySelector(".moving-outline circle");
 const video = document.querySelector(".vid-container video");
-//Sounds
-const sounds = document.querySelectorAll(".sound-picker button");
-//Time Display
+const soundButtons = document.querySelectorAll(".sound-picker button");
+const timeButtons = document.querySelectorAll(".time-select button");
 const timeDisplay = document.querySelector(".time-display");
 const outlineLength = outline.getTotalLength();
-//Duration
-const timeSelect = document.querySelectorAll(".time-select button");
-let fakeDuration = 600;
 
-outline.style.strokeDashoffset = outlineLength;
+let duration = 600; // seconds
+let elapsed = 0; // seconds already played in this session
+let startedAt = null; // when the current run began, or null while paused
+let ticker = null;
+
 outline.style.strokeDasharray = outlineLength;
-timeDisplay.textContent = `${Math.floor(fakeDuration / 60)}:${Math.floor(
-  fakeDuration % 60
-)}`;
 
-sounds.forEach(sound => {
-  sound.addEventListener("click", function() {
-    song.src = this.getAttribute("data-sound");
-    video.src = this.getAttribute("data-video");
-    checkPlaying(song);
-  });
-});
+const elapsedNow = () => elapsed + (startedAt === null ? 0 : (Date.now() - startedAt) / 1000);
 
-play.addEventListener("click", function() {
-  checkPlaying(song);
-});
-
-timeSelect.forEach(option => {
-  option.addEventListener("click", function() {
-    fakeDuration = this.getAttribute("data-time");
-    timeDisplay.textContent = `${Math.floor(fakeDuration / 60)}:${Math.floor(
-      fakeDuration % 60
-    )}`;
-  });
-});
-
-const checkPlaying = song => {
-  if (song.paused) {
-    song.play();
-    video.play();
-    play.src = "./svg/pause.svg";
-  } else {
-    song.pause();
-    video.pause();
-    play.src = "./svg/play.svg";
-  }
+const formatTime = (seconds) => {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-song.ontimeupdate = function() {
-  let currentTime = song.currentTime;
-  let elapsed = fakeDuration - currentTime;
-  let seconds = Math.floor(elapsed % 60);
-  let minutes = Math.floor(elapsed / 60);
-  timeDisplay.textContent = `${minutes}:${seconds}`;
-  let progress = outlineLength - (currentTime / fakeDuration) * outlineLength;
-  outline.style.strokeDashoffset = progress;
-
-  if (currentTime >= fakeDuration) {
-    song.pause();
-    song.currentTime = 0;
-    play.src = "./svg/play.svg";
-    video.pause();
-  }
+const render = () => {
+  const done = Math.min(elapsedNow(), duration);
+  timeDisplay.textContent = formatTime(duration - done);
+  outline.style.strokeDashoffset = outlineLength * (1 - done / duration);
+  const playing = startedAt !== null;
+  playIcon.src = playing ? "./svg/pause.svg" : "./svg/play.svg";
+  play.setAttribute("aria-label", playing ? "Pause" : "Play");
+  timeButtons.forEach((b) => b.classList.toggle("selected", Number(b.dataset.time) === duration));
 };
+
+const pause = () => {
+  elapsed = elapsedNow();
+  startedAt = null;
+  clearInterval(ticker);
+  song.pause();
+  video.pause();
+  render();
+};
+
+const reset = () => {
+  pause();
+  elapsed = 0;
+  song.currentTime = 0;
+  render();
+};
+
+const tick = () => (elapsedNow() >= duration ? reset() : render());
+
+const start = () => {
+  if (startedAt === null) {
+    startedAt = Date.now();
+    ticker = setInterval(tick, 250);
+  }
+  song.play().catch(pause);
+  video.play().catch(() => {});
+  render();
+};
+
+play.addEventListener("click", () => (startedAt === null ? start() : pause()));
+
+soundButtons.forEach((button) =>
+  button.addEventListener("click", () => {
+    song.src = button.dataset.sound;
+    video.src = button.dataset.video;
+    start();
+  })
+);
+
+timeButtons.forEach((button) =>
+  button.addEventListener("click", () => {
+    duration = Number(button.dataset.time);
+    elapsed = 0;
+    if (startedAt !== null) startedAt = Date.now();
+    render();
+  })
+);
+
+render();
